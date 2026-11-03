@@ -1,17 +1,47 @@
+// Package generator renders the selected libraries into a project on disk.
+//
+// It is deliberately small: the domain types describe which files belong to
+// which library, and this package only walks that data, expands text/template
+// sources and runs the two go commands a new module needs.
 package generator
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"text/template"
 
 	"github.com/mrdyuke/infrum/domain"
 )
 
+// Generation failures that callers can match with errors.Is.
+var (
+	ErrEmptyAppName   = errors.New("app name is empty")
+	ErrInvalidAppName = errors.New("invalid app name")
+	ErrNoLibraries    = errors.New("no libraries selected")
+	ErrTargetExists   = errors.New("target directory already exists")
+)
+
+const (
+	// MaxAppNameLength bounds the module path and the directory name.
+	MaxAppNameLength = 64
+
+	dirPerm  = 0o755
+	filePerm = 0o644
+)
+
+// appNamePattern rejects everything that would break `go mod init` or the
+// filesystem: spaces, slashes, path traversal and shell characters.
+var appNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
+
+// Generator collects the user's answers and writes the project.
 type Generator struct {
 	AppName   string
 	TargetDir string
@@ -31,58 +61,153 @@ func NewGenerator() (*Generator, error) {
 	}, nil
 }
 
+// ValidateAppName reports whether name can be used both as a directory name
+// and as a Go module path.
+func ValidateAppName(name string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return ErrEmptyAppName
+	case len(name) > MaxAppNameLength:
+		return fmt.Errorf("%w: %q is longer than %d characters", ErrInvalidAppName, name, MaxAppNameLength)
+	case !appNamePattern.MatchString(name):
+		return fmt.Errorf("%w: %q must start with a letter and contain only letters, digits, '.', '_' or '-'", ErrInvalidAppName, name)
+	}
+	return nil
+}
+
+// Generate scaffolds the project using context.Background.
 func (g *Generator) Generate() error {
-	if len(strings.TrimSpace(g.AppName)) == 0 {
-		return errors.New("empty app name")
+	return g.GenerateContext(context.Background())
+}
+
+// GenerateContext scaffolds the project below TargetDir. The go subprocesses
+// are bound to ctx, so cancelling ctx (Ctrl+C in the wizard) aborts them.
+//
+// Generation is all-or-nothing: if any step fails, the directory created by
+// this call is removed again and nothing is left behind.
+func (g *Generator) GenerateContext(ctx context.Context) (err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	g.AppName = strings.TrimSpace(g.AppName)
+	if err := ValidateAppName(g.AppName); err != nil {
+		return err
 	}
 	if len(g.LibList) == 0 {
-		return errors.New("no libraries selected")
+		return ErrNoLibraries
 	}
 
-	g.TargetDir = filepath.Join(g.TargetDir, g.AppName)
+	parentDir := g.TargetDir
+	if parentDir == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			return fmt.Errorf("resolve working directory: %w", err)
+		}
+		parentDir = wd
+	}
 
-	for _, lib := range g.LibList {
-		for path, file := range lib.LibPath {
-			err := os.MkdirAll(filepath.Join(g.TargetDir, path), 0755)
-			if err != nil {
-				return fmt.Errorf("failed to create directory %s: %w", path, err)
+	projectDir := filepath.Join(parentDir, g.AppName)
+	switch _, statErr := os.Stat(projectDir); {
+	case statErr == nil:
+		return fmt.Errorf("%w: %s", ErrTargetExists, projectDir)
+	case !errors.Is(statErr, fs.ErrNotExist):
+		return fmt.Errorf("check target directory: %w", statErr)
+	}
+
+	goBin, lookErr := exec.LookPath("go")
+	if lookErr != nil {
+		return fmt.Errorf("go toolchain not found in PATH: %w", lookErr)
+	}
+
+	if err := os.MkdirAll(projectDir, dirPerm); err != nil {
+		return fmt.Errorf("create project directory: %w", err)
+	}
+
+	// Everything below this point may leave a partial tree behind, so roll it
+	// back on failure. The directory did not exist before this call.
+	defer func() {
+		if err != nil {
+			if cleanErr := os.RemoveAll(projectDir); cleanErr != nil {
+				err = errors.Join(err, fmt.Errorf("clean up %s: %w", projectDir, cleanErr))
 			}
-			for name, data := range file {
-				filePath := filepath.Join(g.TargetDir, path, name)
-				f, err := os.Create(filePath)
-				if err != nil {
-					return fmt.Errorf("failed to create file %s: %w", filePath, err)
-				}
+		}
+	}()
 
-				tmpl, err := template.New(name).Parse(data)
-				if err != nil {
-					_ = f.Close()
-					return fmt.Errorf("failed to parse template %s: %w", name, err)
-				}
+	if err := writeLibraries(projectDir, g); err != nil {
+		return err
+	}
 
-				err = tmpl.Execute(f, g)
-				closeErr := f.Close()
-				if err != nil {
-					return fmt.Errorf("failed to execute template %s: %w", name, err)
-				}
-				if closeErr != nil {
-					return fmt.Errorf("failed to close file %s: %w", filePath, closeErr)
+	commands := [][]string{
+		{"mod", "init", g.AppName},
+		{"mod", "tidy"},
+	}
+	for _, args := range commands {
+		if err := runGo(ctx, goBin, projectDir, args...); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// writeLibraries renders every file of every selected library into projectDir.
+func writeLibraries(projectDir string, data *Generator) error {
+	for _, lib := range data.LibList {
+		for path, files := range lib.LibPath {
+			dir := filepath.Join(projectDir, path)
+			if err := os.MkdirAll(dir, dirPerm); err != nil {
+				return fmt.Errorf("create directory %s: %w", dir, err)
+			}
+
+			for name, source := range files {
+				if err := writeTemplate(dir, name, source, data); err != nil {
+					return err
 				}
 			}
 		}
 	}
-
-	if err := os.Chdir(g.TargetDir); err != nil {
-		return fmt.Errorf("failed to change to target directory: %w", err)
-	}
-
-	if err := exec.Command("go", "mod", "init", g.AppName).Run(); err != nil {
-		return fmt.Errorf("go mod init failed: %w", err)
-	}
-
-	if err := exec.Command("go", "mod", "tidy").Run(); err != nil {
-		return fmt.Errorf("go mod tidy failed: %w", err)
-	}
-
 	return nil
+}
+
+// writeTemplate expands one template source and writes it as a file.
+func writeTemplate(dir, name, source string, data *Generator) error {
+	path := filepath.Join(dir, name)
+
+	tmpl, err := template.New(name).Parse(source)
+	if err != nil {
+		return fmt.Errorf("parse template %s: %w", path, err)
+	}
+
+	var out bytes.Buffer
+	if err := tmpl.Execute(&out, data); err != nil {
+		return fmt.Errorf("execute template %s: %w", path, err)
+	}
+
+	if err := os.WriteFile(path, out.Bytes(), filePerm); err != nil {
+		return fmt.Errorf("write file %s: %w", path, err)
+	}
+	return nil
+}
+
+// runGo executes a go command inside dir and folds its output into the error.
+func runGo(ctx context.Context, goBin, dir string, args ...string) error {
+	command := "go " + strings.Join(args, " ")
+
+	cmd := exec.CommandContext(ctx, goBin, args...)
+	cmd.Dir = dir
+
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s cancelled: %w", command, ctxErr)
+	}
+
+	detail := strings.TrimSpace(string(output))
+	if detail == "" {
+		return fmt.Errorf("%s failed: %w", command, err)
+	}
+	return fmt.Errorf("%s failed: %w: %s", command, err, detail)
 }
