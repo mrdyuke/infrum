@@ -30,31 +30,29 @@ type selectionScreen struct {
 	section    string
 	title      string
 	nextScreen tea.Model
-	width      int
-	height     int
+	term       *Terminal
 }
 
-func newSelectionScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator, step int, section, title string) *selectionScreen {
+func newSelectionScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator, term *Terminal, step int, section, title string) *selectionScreen {
 	return &selectionScreen{
 		generator:  gen,
 		list:       list,
+		term:       term,
 		step:       step,
 		section:    section,
 		title:      title,
 		nextScreen: next,
-		width:      styles.DefaultWidth,
-		height:     styles.DefaultHeight,
 	}
 }
 
 // NewAppFrameworkScreen is step two: choose the HTTP framework.
-func NewAppFrameworkScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator) *selectionScreen {
-	return newSelectionScreen(next, list, gen, 2, "Framework", "Choose an HTTP framework")
+func NewAppFrameworkScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator, term *Terminal) *selectionScreen {
+	return newSelectionScreen(next, list, gen, term, 2, "Framework", "Choose an HTTP framework")
 }
 
 // NewAppDriverScreen is step three: choose the database driver.
-func NewAppDriverScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator) *selectionScreen {
-	return newSelectionScreen(next, list, gen, 3, "Database", "Choose a database driver")
+func NewAppDriverScreen(next tea.Model, list domain.LibraryList, gen *generator.Generator, term *Terminal) *selectionScreen {
+	return newSelectionScreen(next, list, gen, term, 3, "Database", "Choose a database driver")
 }
 
 func (s *selectionScreen) Init() tea.Cmd {
@@ -64,7 +62,7 @@ func (s *selectionScreen) Init() tea.Cmd {
 func (s *selectionScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = msg.Width, msg.Height
+		s.term.Resize(msg)
 
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -91,23 +89,22 @@ func (s *selectionScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (s *selectionScreen) View() tea.View {
-	inner := styles.InnerWidth(s.width)
+	textWidth := styles.TextWidth(s.term.Width)
 
 	body := make([]string, 0, len(s.list)+1)
 	for i, lib := range s.list {
-		body = append(body, styles.Row(inner, lib.LibName, libraryNotes[lib.LibName], s.cursor == i))
+		body = append(body, styles.Row(textWidth, lib.LibName, libraryNotes[lib.LibName], s.cursor == i))
 	}
 	if len(body) == 0 {
-		body = append(body, styles.Note(inner, "No options are registered."))
+		body = append(body, styles.Note(textWidth, "No options are registered."))
 	}
 
 	view := tea.NewView(layout{
-		termWidth:  s.width,
-		termHeight: s.height,
-		step:       s.step,
-		section:    s.section,
-		title:      s.title,
-		body:       body,
+		term:    s.term,
+		step:    s.step,
+		section: s.section,
+		title:   s.title,
+		body:    body,
 		hints: []styles.Hint{
 			{Key: "up/down", Label: "move"},
 			{Key: "enter", Label: "select"},

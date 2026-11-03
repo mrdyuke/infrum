@@ -57,10 +57,15 @@ func run() error {
 		return fmt.Errorf("initialize generator: %w", err)
 	}
 
-	applyScreen := screens.NewApplyScreen(gen, ctx)
-	driverScreen := screens.NewAppDriverScreen(applyScreen, templates.DriverList, gen)
-	frameworkScreen := screens.NewAppFrameworkScreen(driverScreen, templates.FrameworkList, gen)
-	nameScreen := screens.NewAppNameScreen(frameworkScreen, gen)
+	// One shared terminal size for the whole wizard: bubble tea delivers the
+	// initial WindowSizeMsg only to the current screen, and the screens form
+	// a chain, not a tree, so they hand it on through this pointer.
+	term := screens.NewTerminal()
+
+	applyScreen := screens.NewApplyScreen(gen, ctx, term)
+	driverScreen := screens.NewAppDriverScreen(applyScreen, templates.DriverList, gen, term)
+	frameworkScreen := screens.NewAppFrameworkScreen(driverScreen, templates.FrameworkList, gen, term)
+	nameScreen := screens.NewAppNameScreen(frameworkScreen, gen, term)
 
 	if _, err := tea.NewProgram(nameScreen).Run(); err != nil {
 		return fmt.Errorf("run wizard: %w", err)

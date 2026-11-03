@@ -2,6 +2,7 @@ package screens
 
 import (
 	"charm.land/lipgloss/v2"
+
 	"github.com/mrdyuke/infrum/screens/logo"
 	"github.com/mrdyuke/infrum/screens/styles"
 )
@@ -13,34 +14,33 @@ const totalSteps = 4
 // hints. Screens build a layout and hand it to view(); no screen places content
 // by hand, so every step shares the same frame, spacing and centering.
 type layout struct {
-	termWidth  int
-	termHeight int
-	step       int
-	section    string
-	title      string
-	body       []string
-	hints      []styles.Hint
+	term    *Terminal
+	step    int
+	section string
+	title   string
+	body    []string
+	hints   []styles.Hint
 }
 
 func (l layout) view() string {
-	inner := styles.InnerWidth(l.termWidth)
+	textWidth := styles.TextWidth(l.term.Width)
 
 	blocks := make([]string, 0, 8)
-	if styles.ShowLogo(l.termWidth, l.termHeight) {
+	if styles.ShowLogo(l.term.Width, l.term.Height) {
 		blocks = append(blocks, styles.Logo(logo.Logo), styles.Subtitle("Go project scaffolding"), "")
 	}
 	blocks = append(blocks,
-		styles.Header(inner, l.step, totalSteps, l.section),
-		styles.Rule(inner),
+		styles.Header(textWidth, l.step, totalSteps, l.section),
+		styles.Rule(textWidth),
 		"",
-		styles.Title(inner, l.title),
+		styles.Title(textWidth, l.title),
 		"",
 	)
 	blocks = append(blocks, l.body...)
 	blocks = append(blocks, "", styles.Hints(l.hints...))
 
-	panel := styles.Frame(inner, lipgloss.JoinVertical(lipgloss.Left, blocks...))
-	return styles.Center(l.termWidth, l.termHeight, panel)
+	panel := styles.Frame(styles.FrameWidth(l.term.Width), lipgloss.JoinVertical(lipgloss.Left, blocks...))
+	return styles.Center(l.term.Width, l.term.Height, panel)
 }
 
 // truncate shortens text to width columns, keeping the end of the string.

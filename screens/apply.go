@@ -25,15 +25,14 @@ type ApplyScreen struct {
 	cancel     context.CancelFunc
 	options    [2]string
 	cursor     int
-	width      int
-	height     int
+	term       *Terminal
 	spinner    spinner.Model
 	generating bool
 	finished   bool
 	problem    string
 }
 
-func NewApplyScreen(gen *generator.Generator, parent context.Context) *ApplyScreen {
+func NewApplyScreen(gen *generator.Generator, parent context.Context, term *Terminal) *ApplyScreen {
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -43,8 +42,7 @@ func NewApplyScreen(gen *generator.Generator, parent context.Context) *ApplyScre
 		parent:    parent,
 		options:   [2]string{"Generate project", "Cancel"},
 		spinner:   spinner.New(spinner.WithSpinner(spinner.MiniDot)),
-		width:     styles.DefaultWidth,
-		height:    styles.DefaultHeight,
+		term:      term,
 	}
 }
 
@@ -55,7 +53,7 @@ func (s *ApplyScreen) Init() tea.Cmd {
 func (s *ApplyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = msg.Width, msg.Height
+		s.term.Resize(msg)
 
 	case spinner.TickMsg:
 		if !s.generating {
@@ -127,7 +125,7 @@ func (s *ApplyScreen) start() tea.Cmd {
 }
 
 func (s *ApplyScreen) View() tea.View {
-	inner := styles.InnerWidth(s.width)
+	textWidth := styles.TextWidth(s.term.Width)
 	title := "Review and generate"
 	hints := []styles.Hint{
 		{Key: "up/down", Label: "move"},
@@ -140,55 +138,54 @@ func (s *ApplyScreen) View() tea.View {
 	case s.generating:
 		title = "Generating project"
 		hints = []styles.Hint{{Key: "esc", Label: "cancel"}}
-		body = append(body, s.spinner.View()+" "+styles.Note(inner-2, "Writing files and resolving modules..."))
+		body = append(body, s.spinner.View()+" "+styles.Note(textWidth-2, "Writing files and resolving modules..."))
 		if s.problem != "" {
-			body = append(body, "", styles.Notice(inner, s.problem, true))
+			body = append(body, "", styles.Notice(textWidth, s.problem, true))
 		}
 
 	case s.finished && s.problem != "":
 		title = "Generation failed"
 		hints = []styles.Hint{{Key: "any key", Label: "exit"}}
 		body = append(body,
-			styles.Notice(inner, s.problem, true),
+			styles.Notice(textWidth, s.problem, true),
 			"",
-			styles.Note(inner, "The generator removed the partial directory, so no half-written project was left behind."),
+			styles.Note(textWidth, "The generator removed the partial directory, so no half-written project was left behind."),
 		)
 
 	case s.finished:
 		title = "Project ready"
 		hints = []styles.Hint{{Key: "any key", Label: "exit"}}
 		body = append(body,
-			styles.Notice(inner, "Scaffolding written to "+s.projectDir(), false),
+			styles.Notice(textWidth, "Scaffolding written to "+s.projectDir(), false),
 			"",
-			styles.Note(inner, "Run the project with: cd "+s.generator.AppName+" && go run ./cmd/api"),
+			styles.Note(textWidth, "Run the project with: cd "+s.generator.AppName+" && go run ./cmd/api"),
 		)
 
 	default:
-		body = append(body, s.summary(inner)...)
+		body = append(body, s.summary(textWidth)...)
 		body = append(body, "")
 		for i, option := range s.options {
-			body = append(body, styles.Row(inner, option, "", s.cursor == i))
+			body = append(body, styles.Row(textWidth, option, "", s.cursor == i))
 		}
 		if s.problem != "" {
-			body = append(body, "", styles.Notice(inner, s.problem, true))
+			body = append(body, "", styles.Notice(textWidth, s.problem, true))
 		}
 	}
 
 	view := tea.NewView(layout{
-		termWidth:  s.width,
-		termHeight: s.height,
-		step:       4,
-		section:    "Generate",
-		title:      title,
-		body:       body,
-		hints:      hints,
+		term:    s.term,
+		step:    4,
+		section: "Generate",
+		title:   title,
+		body:    body,
+		hints:   hints,
 	}.view())
 	view.AltScreen = true
 	return view
 }
 
 // summary lists the answers collected in the previous steps.
-func (s *ApplyScreen) summary(inner int) []string {
+func (s *ApplyScreen) summary(textWidth int) []string {
 	framework, driver := "", ""
 	if len(s.generator.LibList) > 0 {
 		framework = s.generator.LibList[0].LibName
@@ -201,7 +198,7 @@ func (s *ApplyScreen) summary(inner int) []string {
 		styles.KeyValue("Name", s.generator.AppName),
 		styles.KeyValue("Framework", framework),
 		styles.KeyValue("Driver", driver),
-		styles.KeyValue("Location", truncate(s.projectDir(), inner-14)),
+		styles.KeyValue("Location", truncate(s.projectDir(), textWidth-14)),
 	}
 }
 

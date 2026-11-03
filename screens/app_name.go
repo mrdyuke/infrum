@@ -17,25 +17,25 @@ type AppNameScreen struct {
 	generator  *generator.Generator
 	input      textinput.Model
 	nextScreen tea.Model
-	width      int
-	height     int
+	term       *Terminal
 	problem    string
 }
 
-func NewAppNameScreen(next tea.Model, gen *generator.Generator) *AppNameScreen {
+func NewAppNameScreen(next tea.Model, gen *generator.Generator, term *Terminal) *AppNameScreen {
 	input := textinput.New()
 	input.Prompt = ""
 	input.Placeholder = "my-service"
 	input.CharLimit = generator.MaxAppNameLength
-	input.SetWidth(styles.InnerWidth(styles.DefaultWidth) - 2)
+	// The input is two columns narrower than the text area because bubbles
+	// always paints one trailing cursor cell past its width.
+	input.SetWidth(styles.TextWidth(styles.DefaultWidth) - 2)
 	input.Focus()
 
 	return &AppNameScreen{
 		generator:  gen,
 		input:      input,
 		nextScreen: next,
-		width:      styles.DefaultWidth,
-		height:     styles.DefaultHeight,
+		term:       term,
 	}
 }
 
@@ -46,8 +46,8 @@ func (s *AppNameScreen) Init() tea.Cmd {
 func (s *AppNameScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = msg.Width, msg.Height
-		s.input.SetWidth(max(12, styles.InnerWidth(s.width)-2))
+		s.term.Resize(msg)
+		s.input.SetWidth(max(12, styles.TextWidth(s.term.Width)-2))
 		return s, nil
 
 	case tea.KeyMsg:
@@ -83,25 +83,24 @@ func (s *AppNameScreen) submit() (tea.Model, tea.Cmd) {
 }
 
 func (s *AppNameScreen) View() tea.View {
-	inner := styles.InnerWidth(s.width)
+	textWidth := styles.TextWidth(s.term.Width)
 
 	body := []string{
-		styles.Input(s.input.View()),
+		styles.Input(textWidth, s.input.View()),
 		"",
-		styles.Note(inner, "The name is used as the Go module path and as the directory the project is generated into."),
+		styles.Note(textWidth, "The name is used as the Go module path and as the directory the project is generated into."),
 	}
 	if s.problem != "" {
-		body = append(body, "", styles.Notice(inner, s.problem, true))
+		body = append(body, "", styles.Notice(textWidth, s.problem, true))
 	}
 
 	view := tea.NewView(layout{
-		termWidth:  s.width,
-		termHeight: s.height,
-		step:       1,
-		section:    "Project",
-		title:      "Name your project",
-		body:       body,
-		hints:      []styles.Hint{{Key: "enter", Label: "continue"}, {Key: "esc", Label: "quit"}},
+		term:    s.term,
+		step:    1,
+		section: "Project",
+		title:   "Name your project",
+		body:    body,
+		hints:   []styles.Hint{{Key: "enter", Label: "continue"}, {Key: "esc", Label: "quit"}},
 	}.view())
 	view.AltScreen = true
 	return view
