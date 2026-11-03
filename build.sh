@@ -4,7 +4,7 @@
 #
 # Every binary is a plain executable named infrum-<os>-<arch>, so a release
 # asset can be downloaded in one step:
-#   curl -fsSL https://github.com/mrdyuke/infrum/releases/latest/download/infrum-linux-amd64 -o infrum
+#   curl -L -o infrum https://github.com/mrdyuke/infrum/releases/latest/download/infrum-linux-amd64
 #
 # Usage:
 #   ./build.sh                 # default version below

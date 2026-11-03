@@ -84,10 +84,10 @@ With GORM, `PostgresRepo.AutoMigrate()` creates it for you instead.
 
 ### Method 1: pre-built binary (recommended)
 
-Release binaries are plain executables, so a single `curl` downloads the tool directly:
+Release binaries are plain executables, so a single `curl` downloads the tool directly using the standard `-L`/`-o` flags:
 
 ```bash
-curl -fsSL https://github.com/mrdyuke/infrum/releases/latest/download/infrum-linux-amd64 -o infrum
+curl -L -o infrum https://github.com/mrdyuke/infrum/releases/latest/download/infrum-linux-amd64
 chmod +x infrum
 sudo mv infrum /usr/local/bin/
 infrum version
