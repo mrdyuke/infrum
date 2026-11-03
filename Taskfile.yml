@@ -14,25 +14,26 @@ tasks:
     desc: Run the application
     cmds:
       - go run .
-    silent: false
 
   build:
     desc: Build the binary
     cmds:
       - go build -o infrum .
-    silent: false
+
+  release:
+    desc: Cross-compile release binaries into dist/
+    cmds:
+      - ./build.sh
 
   fmt:
     desc: Format Go code
     cmds:
       - golangci-lint fmt
-    silent: false
 
   lint:
     desc: Run golangci-lint
     cmds:
       - golangci-lint run
-    silent: false
 
   tidy:
     desc: Tidy Go modules
@@ -43,12 +44,16 @@ tasks:
     desc: Run tests
     cmds:
       - go test ./...
-    silent: false
 
   vet:
     desc: Run go vet
     cmds:
       - go vet ./...
+
+  version:
+    desc: Print the version of a local build
+    cmds:
+      - go run . version
 
   add:
     desc: Format, lint, tidy, and stage all changes
@@ -57,18 +62,6 @@ tasks:
       - task: lint
       - task: tidy
       - git add .
-
-  docker-build:
-    desc: Build Docker image
-    cmds:
-      - docker build -t infrum .
-    silent: false
-
-  docker-run:
-    desc: Run Docker container with host filesystem access
-    cmds:
-      - docker run --rm -it -v "$(pwd):/workspace" -w /workspace infrum
-    silent: false
 
   all:
     desc: Run full pipeline (vet, fmt, lint, test, build)
