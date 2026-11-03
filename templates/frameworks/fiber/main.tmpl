@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 
 	"{{.AppName}}/config"
 	"{{.AppName}}/internal/repository/postgres"
@@ -18,25 +23,42 @@ func main() {
 	// 1. Load configuration from .env
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("load config: %v", err)
 	}
 
-	// 2. Create Fiber app
+	// 2. Create Fiber app with middleware
 	app := fiber.New()
+	app.Use(logger.New(), recover.New())
 
-	// 3. Middleware
-	app.Use(logger.New())
-	app.Use(recover.New())
-
-	// 4. Initialize dependencies
+	// 3. Initialize dependencies
 	repo, err := postgres.NewRepo(cfg, context.Background())
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("connect database: %v", err)
 	}
 
-	usecases := usecases.NewCases(repo)
-	routes.Register(app, usecases)
+	cases := usecases.NewCases(repo)
+	routes.Register(app, cases)
 
-	// 5. Start server
-	log.Fatal(app.Listen(cfg.Port))
+	// 4. Serve with a graceful shutdown on SIGINT/SIGTERM
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("listening on %s", cfg.Port)
+		errCh <- app.Listen(cfg.Port)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("serve: %v", err)
+		}
+	case <-ctx.Done():
+		log.Println("shutting down")
+
+		if err := app.Shutdown(); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
+	}
 }

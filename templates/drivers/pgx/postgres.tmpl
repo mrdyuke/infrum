@@ -29,6 +29,7 @@ func NewRepo(appConfig *config.Config, ctx context.Context) (*PostgresRepo, erro
 	}
 
 	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
 

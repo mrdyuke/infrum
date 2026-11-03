@@ -2,13 +2,13 @@ package usecases
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"{{.AppName}}/internal/domain"
 )
 
-// UseCases implements the application's business logic.
-// Delegates data access to Repo and applies business rules.
+// UseCases implements the application's business logic. It delegates data
+// access to a domain.Repo and applies the business rules on top of it.
 type UseCases struct {
 	Repo domain.Repo
 }
@@ -19,10 +19,10 @@ func NewCases(repo domain.Repo) *UseCases {
 
 func (uc *UseCases) CreateUser(ctx context.Context, req domain.CreateUserReq) (domain.User, error) {
 	if req.Name == "" {
-		return domain.User{}, fmt.Errorf("name is required")
+		return domain.User{}, errors.New("name is required")
 	}
 	if req.Email == "" {
-		return domain.User{}, fmt.Errorf("email is required")
+		return domain.User{}, errors.New("email is required")
 	}
 	return uc.Repo.CreateUser(ctx, domain.User{
 		Name:  req.Name,
@@ -32,7 +32,7 @@ func (uc *UseCases) CreateUser(ctx context.Context, req domain.CreateUserReq) (d
 
 func (uc *UseCases) GetUser(ctx context.Context, id string) (domain.User, error) {
 	if id == "" {
-		return domain.User{}, fmt.Errorf("id is required")
+		return domain.User{}, errors.New("id is required")
 	}
 	return uc.Repo.GetUser(ctx, id)
 }
@@ -43,7 +43,7 @@ func (uc *UseCases) ListUsers(ctx context.Context) ([]domain.User, error) {
 
 func (uc *UseCases) UpdateUser(ctx context.Context, req domain.UpdateUserReq) (domain.User, error) {
 	if req.ID == "" {
-		return domain.User{}, fmt.Errorf("id is required")
+		return domain.User{}, errors.New("id is required")
 	}
 	return uc.Repo.UpdateUser(ctx, domain.User{
 		ID:    req.ID,
@@ -54,7 +54,7 @@ func (uc *UseCases) UpdateUser(ctx context.Context, req domain.UpdateUserReq) (d
 
 func (uc *UseCases) DeleteUser(ctx context.Context, id string) error {
 	if id == "" {
-		return fmt.Errorf("id is required")
+		return errors.New("id is required")
 	}
 	return uc.Repo.DeleteUser(ctx, id)
 }

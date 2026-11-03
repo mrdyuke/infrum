@@ -105,7 +105,7 @@ func (r *PostgresRepo) ListUsers(ctx context.Context) ([]domain.User, error) {
 
 // UpdateUser — update a user's name and/or email.
 func (r *PostgresRepo) UpdateUser(ctx context.Context, user domain.User) (domain.User, error) {
-	updates := map[string]interface{}{}
+	updates := make(map[string]any, 2)
 	if user.Name != "" {
 		updates["name"] = user.Name
 	}

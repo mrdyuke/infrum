@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -19,42 +20,48 @@ func main() {
 	// 1. Load configuration from .env
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("load config: %v", err)
 	}
 
 	// 2. Initialize dependencies
 	repo, err := postgres.NewRepo(cfg, context.Background())
 	if err != nil {
-		log.Fatalln(err)
+		log.Fatalf("connect database: %v", err)
 	}
 
-	usecases := usecases.NewCases(repo)
-	mux := routes.NewServeMux(usecases)
+	cases := usecases.NewCases(repo)
+	mux := routes.NewServeMux(cases)
 
-	// 3. Create HTTP server
+	// 3. Create the HTTP server
 	srv := &http.Server{
-		Addr:    cfg.Port,
-		Handler: mux,
+		Addr:              cfg.Port,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	// 4. Graceful shutdown
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	// 4. Serve with a graceful shutdown on SIGINT/SIGTERM
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
+	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("Server starting on %s", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalln(err)
-		}
+		log.Printf("listening on %s", cfg.Port)
+		errCh <- srv.ListenAndServe()
 	}()
 
-	<-quit
-	log.Println("Shutting down server...")
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("serve: %v", err)
+		}
+	case <-ctx.Done():
+		log.Println("shutting down")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Fatalln(err)
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
 	}
 }

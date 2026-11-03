@@ -1,19 +1,14 @@
 package config
 
 import (
-	"fmt"
-
 	"github.com/struct0x/envconfig"
 )
 
-// Config — application configuration from environment variables.
-//
+// Config holds the application configuration read from environment variables.
 // Add new fields as needed, for example:
 //
-//   LogLevel string `env:"LOG_LEVEL"`
-//   JWTSecret string `env:"JWT_SECRET"`
-//   RedisURL  string `env:"REDIS_URL"`
-
+//	LogLevel  string `env:"LOG_LEVEL"`
+//	JWTSecret string `env:"JWT_SECRET"`
 type Config struct {
 	Env      string `env:"ENV"`
 	Port     string `env:"PORT"`
@@ -21,12 +16,17 @@ type Config struct {
 	MaxConns int32  `env:"MAX_CONNS"`
 }
 
-// Load — reads configuration from .env file and environment variables.
+// Load reads configuration from the .env file and the process environment.
 func Load() (*Config, error) {
 	var cfg Config
 	if err := envconfig.Read(&cfg, envconfig.EnvFileLookup(".env")); err != nil {
 		return nil, err
 	}
-	cfg.Port = fmt.Sprintf(":%s", cfg.Port)
+
+	if cfg.Port == "" {
+		cfg.Port = "8080"
+	}
+	cfg.Port = ":" + cfg.Port
+
 	return &cfg, nil
 }
