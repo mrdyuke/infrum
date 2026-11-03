@@ -1,0 +1,114 @@
+package usecases
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"{{.AppName}}/internal/domain"
+)
+
+var errNotFound = errors.New("not found")
+
+// fakeRepo is an in-memory domain.Repo used to test the business rules without
+// a database.
+type fakeRepo struct {
+	users map[string]domain.User
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{users: make(map[string]domain.User)}
+}
+
+func (f *fakeRepo) CreateUser(_ context.Context, user domain.User) (domain.User, error) {
+	user.ID = "1"
+	f.users[user.ID] = user
+	return user, nil
+}
+
+func (f *fakeRepo) GetUser(_ context.Context, id string) (domain.User, error) {
+	user, ok := f.users[id]
+	if !ok {
+		return domain.User{}, errNotFound
+	}
+	return user, nil
+}
+
+func (f *fakeRepo) ListUsers(_ context.Context) ([]domain.User, error) {
+	users := make([]domain.User, 0, len(f.users))
+	for _, user := range f.users {
+		users = append(users, user)
+	}
+	return users, nil
+}
+
+func (f *fakeRepo) UpdateUser(_ context.Context, user domain.User) (domain.User, error) {
+	if _, ok := f.users[user.ID]; !ok {
+		return domain.User{}, errNotFound
+	}
+	f.users[user.ID] = user
+	return user, nil
+}
+
+func (f *fakeRepo) DeleteUser(_ context.Context, id string) error {
+	delete(f.users, id)
+	return nil
+}
+
+func TestCreateUserRequiresName(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	if _, err := uc.CreateUser(context.Background(), domain.CreateUserReq{Email: "ada@example.com"}); err == nil {
+		t.Fatal("expected an error when the name is empty")
+	}
+}
+
+func TestCreateUserRequiresEmail(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	if _, err := uc.CreateUser(context.Background(), domain.CreateUserReq{Name: "Ada"}); err == nil {
+		t.Fatal("expected an error when the email is empty")
+	}
+}
+
+func TestCreateUser(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	user, err := uc.CreateUser(context.Background(), domain.CreateUserReq{
+		Name:  "Ada",
+		Email: "ada@example.com",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser() returned an error: %v", err)
+	}
+	if user.ID == "" {
+		t.Error("expected the repository to assign an ID")
+	}
+	if user.Name != "Ada" || user.Email != "ada@example.com" {
+		t.Errorf("unexpected user: %+v", user)
+	}
+}
+
+func TestGetUserRequiresID(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	if _, err := uc.GetUser(context.Background(), ""); err == nil {
+		t.Fatal("expected an error when the id is empty")
+	}
+}
+
+func TestUpdateUserRequiresID(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	if _, err := uc.UpdateUser(context.Background(), domain.UpdateUserReq{Name: "Ada"}); err == nil {
+		t.Fatal("expected an error when the id is empty")
+	}
+}
+
+func TestDeleteUserRequiresID(t *testing.T) {
+	uc := NewCases(newFakeRepo())
+
+	if err := uc.DeleteUser(context.Background(), ""); err == nil {
+		t.Fatal("expected an error when the id is empty")
+	}
+}
