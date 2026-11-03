@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mrdyuke/infrum/generator"
@@ -10,23 +13,57 @@ import (
 	"github.com/mrdyuke/infrum/templates"
 )
 
+// Build metadata. build.sh injects these with -ldflags "-X main.version=...".
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
+const usage = `infrum - scaffold production-ready Go services
+
+Usage:
+  infrum           launch the interactive wizard
+  infrum version   print build information
+  infrum help      print this message
+`
+
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "infrum: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "version", "--version", "-v":
+			fmt.Printf("infrum %s (commit %s, built %s)\n", version, commit, date)
+			return nil
+		case "help", "--help", "-h":
+			fmt.Print(usage)
+			return nil
+		default:
+			return fmt.Errorf("unknown command %q (run 'infrum help')", os.Args[1])
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	gen, err := generator.NewGenerator()
 	if err != nil {
-		fmt.Printf("Error initializing generator: %v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("initialize generator: %w", err)
 	}
 
-	applyScreen := screens.NewApplyScreen(gen)
-	appDriverScreen := screens.NewAppDriverScreen(applyScreen, templates.DriverList, gen)
-	appFrameworkScreen := screens.NewAppFrameworkScreen(appDriverScreen, templates.FrameworkList, gen)
-	appNameScreen := screens.NewAppNameScreen(appFrameworkScreen, gen)
+	applyScreen := screens.NewApplyScreen(gen, ctx)
+	driverScreen := screens.NewAppDriverScreen(applyScreen, templates.DriverList, gen)
+	frameworkScreen := screens.NewAppFrameworkScreen(driverScreen, templates.FrameworkList, gen)
+	nameScreen := screens.NewAppNameScreen(frameworkScreen, gen)
 
-	program := tea.NewProgram(appNameScreen)
-	_, err = program.Run()
-	if err != nil {
-		fmt.Printf("Error running program: %v\n", err)
-		os.Exit(1)
+	if _, err := tea.NewProgram(nameScreen).Run(); err != nil {
+		return fmt.Errorf("run wizard: %w", err)
 	}
-
+	return nil
 }
