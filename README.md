@@ -1,5 +1,7 @@
 # Infrum
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/mrdyuke/infrum?utm_source=readme&utm_medium=badge)
+
 Infrum is a terminal wizard that scaffolds a complete Go service: a web framework, a PostgreSQL driver, a clean layered layout, a Dockerfile, a Makefile and a first test. It is a single binary, it has no configuration file, and it asks four questions.
 
 ## What it does
